@@ -43,13 +43,16 @@ def call_api(endpoint, api_key, **params):
         raise RuntimeError(f"YouTube API error {response.status_code}: {error.get('message', reason)}")
 
 
-def search_videos(api_key, query, published_after, language="", region="", duration=""):
-    """One search call: up to 50 recent videos matching the query, with the channel that posted each."""
+def search_videos(api_key, query, published_after, language="", region="", duration="", order="relevance"):
+    """One search call: up to 50 recent videos matching the query, with the channel that posted each.
+
+    `order` is "relevance" (best matches) or "date" (newest uploads first).
+    """
     params = {
         "part": "snippet",
         "type": "video",
         "q": query,
-        "order": "relevance",
+        "order": order,
         "maxResults": 50,
         "publishedAfter": published_after,
     }

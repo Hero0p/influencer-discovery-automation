@@ -5,15 +5,40 @@ from datetime import datetime, timedelta, timezone
 from outreach import db, filtering, metrics, youtube
 
 
-def discover(settings, conn):
-    """Search YouTube for recent videos in the niche and store the channels that posted them."""
+def search_plan(niche):
+    """Every search the pipeline can run, as (label, query, order) tuples.
+
+    Each query in niche.yaml is searched once per order in `search_orders`:
+    "relevance" returns the best matches, "date" the newest uploads, which
+    surfaces smaller channels. The label is what the `searches` table stores.
+    Relevance searches keep the plain query as their label, so searches made
+    before orders existed are still recognised as done.
+    """
+    search = niche["discovery"]
+    plan = []
+    for order in search.get("search_orders", ["relevance"]):
+        for query in search["queries"]:
+            label = query if order == "relevance" else f"{query} [order: {order}]"
+            plan.append((label, query, order))
+    return plan
+
+
+def pending_searches(settings, conn):
+    """The searches from the plan that have not been run yet."""
+    return [search for search in search_plan(settings.niche) if not db.search_done(conn, search[0])]
+
+
+def discover(settings, conn, max_searches=None):
+    """Run the searches not run yet (at most `max_searches`) and store the channels that posted the videos.
+
+    Returns the labels of the searches that were run.
+    """
     search = settings.niche["discovery"]
     since = datetime.now(timezone.utc) - timedelta(days=search["published_within_days"])
     published_after = since.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    for query in search["queries"]:
-        if db.search_done(conn, query):
-            continue  # already searched on an earlier run
+    done = []
+    for label, query, order in pending_searches(settings, conn)[:max_searches]:
         try:
             videos = youtube.search_videos(
                 settings.youtube_api_key,
@@ -22,16 +47,19 @@ def discover(settings, conn):
                 language=search.get("relevance_language", ""),
                 region=search.get("region_code", ""),
                 duration=search.get("video_duration", ""),
+                order=order,
             )
         except youtube.QuotaExceeded:
             print("  YouTube search quota is used up for today. Run 'discover' again tomorrow for the remaining queries.")
             break
         for video in videos:
-            db.add_creator(conn, video["channel_id"], found_by=query)
-        db.log_search(conn, query, len(videos))
-        print(f"  searched '{query}': {len(videos)} videos")
+            db.add_creator(conn, video["channel_id"], found_by=label)
+        db.log_search(conn, label, len(videos))
+        done.append(label)
+        print(f"  searched '{label}': {len(videos)} videos")
 
     fetch_channel_details(settings, conn)
+    return done
 
 
 def fetch_channel_details(settings, conn):

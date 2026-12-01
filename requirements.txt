@@ -10,5 +10,9 @@ gspread>=6.1
 google-auth>=2.30
 apify-client>=3.0
 
+# Dashboard (python -m outreach dashboard locally, gunicorn on Render)
+flask>=3.0
+gunicorn>=23.0
+
 # Tests
 pytest>=8.0

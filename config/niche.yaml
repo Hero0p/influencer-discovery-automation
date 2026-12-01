@@ -38,6 +38,12 @@ discovery:
   relevance_language: en
   region_code: ""          # e.g. "US" or "IN"; empty = worldwide
   video_duration: medium   # 4-20 minute videos; keeps Shorts-only channels out
+  # Every query is searched once per order: "relevance" = best matches,
+  # "date" = newest uploads first (surfaces smaller channels).
+  search_orders: [relevance, date]
+  # How many searches one click on the dashboard's Discover button runs.
+  # One search costs 100 of the 10,000 daily YouTube API units.
+  searches_per_click: 3
   # Each query is one YouTube search call returning up to 50 videos.
   queries:
     - day in my life vlog

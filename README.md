@@ -36,6 +36,7 @@ fictional brand defined in `config/brand.yaml`.
 | Output | Where |
 | --- | --- |
 | Working system | `python -m outreach run` + the Zap in `docs/zapier-setup.md` |
+| Web dashboard | `python -m outreach dashboard`, deployable to Render as one service (see [Dashboard](#dashboard)) |
 | Influencer dataset | `data/influencers.csv` (all 826 channels, PASS/FAIL with reasons) |
 | Personalised messages | `data/messages.csv` (email pitch + Instagram DM) |
 | Outreach tracker | `data/outreach_tracker.csv` and the `Outreach Tracker` sheet tab |
@@ -52,7 +53,8 @@ fictional brand defined in `config/brand.yaml`.
 | Google Sheets (`gspread`) | review queue and tracker |
 | Zapier + Gmail | sending the emails and writing the status back |
 | `requests` + `BeautifulSoup` | reading a contact email from a creator's own website |
-| pytest | 38 unit tests |
+| Flask + gunicorn | the web dashboard (page and API on one port) |
+| pytest | 46 unit tests |
 
 ## Discovery and data sources
 
@@ -62,6 +64,9 @@ fictional brand defined in `config/brand.yaml`.
 2. Each channel is stored once, then its details (subscribers, country,
    description, topics) are fetched 50 channels per call.
 3. For channels in the follower range, the last 10 videos are fetched.
+4. To find more creators later, every query is searched a second time sorted
+   by upload date (`search_orders` in `niche.yaml`), which surfaces smaller,
+   newer channels. Searches already run are remembered and never repeated.
 
 **Engagement rate** = median of `(likes + comments) / views` over the last 10
 videos. With fewer than 3 measurable videos it is `Not Available`.
@@ -142,6 +147,54 @@ python -m outreach sync    ->  Outreach Tracker tab + data/outreach_tracker.csv
 
 Zap setup steps: [docs/zapier-setup.md](docs/zapier-setup.md).
 
+## Dashboard
+
+A single web page for reviewing the results. One Flask app serves both the
+page and its JSON API on the same port, so one web service is enough to put it
+online.
+
+- **Summary**: channels discovered, in the follower range, shortlisted, with an
+  email, messages written, demo emails sent.
+- **Table**: every creator with status, subscribers, engagement, niche, brand
+  fit, email, Instagram, country and last upload. Tabs for Shortlisted /
+  Rejected / All, a search box, sortable columns, CSV downloads.
+- **Detail view** (click a row): channel numbers, every PASS/FAIL reason, the
+  AI classification and its reasoning, contact and social profiles with their
+  source, the last 10 videos with their statistics, the generated email and DM,
+  the outreach status, and the channel description.
+- **Discover more influencers**: runs the next 3 searches of the plan
+  (`searches_per_click` in `niche.yaml`), then measures, filters, classifies
+  (Gemini) and enriches the new channels, and reports whether any new
+  influencer was found and shortlisted. New channels are marked `NEW` and
+  listed under a New tab. Creators already in the dataset keep their status.
+
+```powershell
+python -m outreach dashboard      # http://127.0.0.1:8000
+```
+
+### Deploying on Render (free plan)
+
+The database `data/outreach.db` is committed, so the deployed site starts with
+the full dataset.
+
+1. Push the repository to GitHub.
+2. On Render: **New > Web Service**, connect the repository, and set:
+   - Runtime: Python, Instance type: Free
+   - Build command: `pip install -r requirements.txt`
+   - Start command: `gunicorn outreach.dashboard:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT`
+3. Under **Environment**, add `PYTHON_VERSION` = `3.13.5`, `YOUTUBE_API_KEY`,
+   `TEST_INBOX`, and optionally `GEMINI_API_KEY`, `GEMINI_MODEL`,
+   `GEMINI_FALLBACK_MODEL` and `APIFY_TOKEN` (same values as in `.env`).
+
+`render.yaml` holds the same settings, so **New > Blueprint** also works.
+Keep `--workers 1`: the discovery run's progress lives in that one process.
+
+On the free plan the disk is temporary: creators found with the button on the
+live site are kept until the service restarts or goes to sleep (after 15
+minutes without visitors), and the site then starts again from the committed
+database. To keep new creators for good, run discovery locally and commit
+`data/outreach.db`.
+
 ## Setup instructions
 
 ```powershell
@@ -166,6 +219,7 @@ Fill in `.env`:
 python -m outreach doctor   # check every key
 python -m outreach run      # run the whole pipeline
 python -m outreach sync     # after the Zap has sent approved rows
+python -m outreach dashboard  # open the web dashboard
 python -m pytest            # run the tests
 ```
 

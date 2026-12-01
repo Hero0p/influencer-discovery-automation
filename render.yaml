@@ -1,0 +1,27 @@
+# Render Blueprint: one free web service that serves the dashboard page and its API.
+# Render dashboard > New > Blueprint > pick this repository. Fill in the secret values when asked.
+services:
+  - type: web
+    name: influencer-dashboard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # One worker process, so every request sees the same discovery run; threads keep the page responsive.
+    startCommand: gunicorn outreach.dashboard:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: YOUTUBE_API_KEY        # needed by the Discover button
+        sync: false
+      - key: GEMINI_API_KEY         # optional: AI niche and brand-fit check of new channels
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite
+      - key: APIFY_TOKEN            # optional: Instagram numbers of new shortlisted creators
+        sync: false
+      - key: SEND_MODE
+        value: test
+      - key: TEST_INBOX             # required by the settings check; the dashboard itself never sends email
+        sync: false

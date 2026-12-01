@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Influencer Discovery</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --text: #1b1f24; --muted: #5d6673; --border: #e2e5e9;
+    --accent: #2f5bea; --accent-text: #ffffff;
+    --pass: #1a7f37; --pass-bg: #dcf5e3; --fail: #b42318; --fail-bg: #fde7e5;
+    --pending: #8a5a00; --pending-bg: #fff1cc; --info: #2f5bea; --info-bg: #eaf0ff; --new-bg: #fffbe6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --surface: #171a21; --text: #e6e8eb; --muted: #9aa3ad; --border: #2a2f38;
+      --accent: #7d9bff; --accent-text: #0f1115;
+      --pass: #56d27a; --pass-bg: #12301c; --fail: #ff8a80; --fail-bg: #3a1714;
+      --pending: #e8b949; --pending-bg: #33280c; --info: #8eaaff; --info-bg: #1b2340; --new-bg: #2a2610;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .page { max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+
+  /* header */
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; justify-content: space-between; }
+  h1 { margin: 0; font-size: 22px; }
+  .discover { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  button { font: inherit; cursor: pointer; }
+  .primary { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px; padding: 10px 18px; font-weight: 600; }
+  .primary:disabled { opacity: .6; cursor: progress; }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* discovery report */
+  .report { margin-top: 16px; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
+  .report h2 { margin: 0 0 4px; font-size: 15px; }
+  .report ul { margin: 0; padding-left: 18px; }
+  .report.success { background: var(--pass-bg); border-color: transparent; } .report.success h2 { color: var(--pass); }
+  .report.warning { background: var(--pending-bg); border-color: transparent; } .report.warning h2 { color: var(--pending); }
+  .report.info { background: var(--info-bg); border-color: transparent; } .report.info h2 { color: var(--info); }
+  .report.error { background: var(--fail-bg); border-color: transparent; } .report.error h2 { color: var(--fail); }
+
+  /* summary cards */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .card b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+
+  /* toolbar */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; }
+  .tab.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+  input[type=search] { font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); width: 260px; max-width: 100%; }
+
+  /* table */
+  .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--bg); }
+  tbody tr.new { background: var(--new-bg); }
+  td.name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  td.clip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .PASS { color: var(--pass); background: var(--pass-bg); }
+  .FAIL { color: var(--fail); background: var(--fail-bg); }
+  .PENDING { color: var(--pending); background: var(--pending-bg); }
+  .NEW { color: var(--pending); background: var(--pending-bg); margin-left: 6px; }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+
+  /* detail dialog */
+  dialog { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .dialog-head { position: sticky; top: 0; background: var(--surface); padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
+  .dialog-head h2 { margin: 0; font-size: 18px; }
+  .close { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 4px 10px; }
+  .dialog-body { padding: 4px 20px 20px; }
+  .dialog-body h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 20px 0 8px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 16px; margin: 0; }
+  .facts div { min-width: 0; }
+  .facts dt { font-size: 12px; color: var(--muted); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .reasons { list-style: none; margin: 0; padding: 0; }
+  .reasons li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .chip { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; margin: 0 4px 4px 0; font-size: 12px; }
+  .message { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 4px 0 10px; }
+  .description { white-space: pre-wrap; max-height: 180px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .videos td, .videos th { font-size: 13px; cursor: default; position: static; }
+  .videos td.title { white-space: normal; min-width: 220px; }
+
+  footer { margin-top: 24px; }
+  footer ul { padding-left: 18px; }
+
+  @media (max-width: 600px) {
+    .discover { align-items: flex-start; }
+    input[type=search] { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div>
+      <h1>Influencer Discovery</h1>
+      <div class="muted" id="subtitle">Loading…</div>
+    </div>
+    <div class="discover">
+      <button class="primary" id="discover-button">Discover more influencers</button>
+      <span class="muted small" id="discover-note"></span>
+    </div>
+  </header>
+
+  <div id="report"></div>
+
+  <section class="cards" id="cards"></section>
+
+  <div class="toolbar">
+    <div class="tabs" id="tabs"></div>
+    <input type="search" id="search" placeholder="Search name, niche, email, country…">
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr id="table-head"></tr></thead>
+      <tbody id="table-body"><tr><td class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <footer class="muted small">
+    <p>
+      Download the dataset:
+      <a href="/download/influencers.csv">influencers.csv</a> ·
+      <a href="/download/messages.csv">messages.csv</a> ·
+      <a href="/download/outreach_tracker.csv">outreach_tracker.csv</a>
+    </p>
+    <p><b>How creators are shortlisted.</b> A creator is shortlisted (PASS) only if every check passes:</p>
+    <ul id="rules"></ul>
+    <p>
+      Every number comes from the YouTube Data API or the creator's public profiles. Values that could not be
+      collected are shown as <i>Not Found</i> or <i>Not Available</i>, never guessed. Click a row to see everything
+      stored about that creator.
+    </p>
+  </footer>
+</div>
+
+<dialog id="detail"></dialog>
+
+<script>
+// ---------- state ----------
+let summary = null;
+let creators = [];
+let newIds = new Set();          // channels added by the latest Discover run
+let activeTab = "PASS";
+let sortKey = "followers";
+let sortDescending = true;
+
+const COLUMNS = [
+  // [key, label, numeric]
+  ["name", "Name", false],
+  ["status", "Status", false],
+  ["followers", "Subscribers", true],
+  ["engagement_rate", "Engagement", true],
+  ["niche", "Niche", false],
+  ["brand_fit", "Brand fit", true],
+  ["email", "Email", false],
+  ["instagram", "Instagram", false],
+  ["country", "Country", false],
+  ["last_upload_at", "Last upload", false],
+];
+const STATUS_LABEL = { PASS: "Shortlisted", FAIL: "Rejected", PENDING: "Pending" };
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+
+// Channel names, descriptions and messages are scraped text: always escape before inserting as HTML.
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function num(value) { return value == null ? null : Number(value).toLocaleString("en-US"); }
+function pct(value) { return value == null ? null : `${Number(value).toFixed(2)}%`; }
+function day(value) { return value ? value.slice(0, 10) : null; }
+function or(value, missing = "Not Available") {
+  return value == null || value === "" ? `<span class="muted">${missing}</span>` : esc(value);
+}
+function link(url, text) {
+  return /^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text || url)}</a>` : or(null, "Not Found");
+}
+function badge(status) { return `<span class="badge ${esc(status)}">${STATUS_LABEL[status] || esc(status)}</span>`; }
+
+// ---------- loading data ----------
+async function loadData() {
+  const response = await fetch("/api/influencers");
+  const data = await response.json();
+  summary = data.summary;
+  creators = data.influencers;
+  renderSummary();
+  renderTabs();
+  renderTable();
+}
+
+function renderSummary() {
+  const s = summary;
+  $("subtitle").textContent = `${s.niche} micro-influencers on ${s.platform} · outreach for “${s.brand}”${s.brand_is_demo ? " (a fictional demo brand)" : ""}`;
+  const rules = s.rules;
+  const cards = [
+    ["Channels discovered", s.discovered],
+    [`In ${num(rules.min_followers)}–${num(rules.max_followers)} range`, s.in_range],
+    ["Shortlisted (PASS)", s.shortlisted],
+    ["Shortlisted with email", s.with_email],
+    ["Messages written", s.messages],
+    ["Demo emails sent", s.sent],
+  ];
+  $("cards").innerHTML = cards.map(([label, value]) => `<div class="card"><b>${num(value)}</b><span class="muted">${label}</span></div>`).join("");
+
+  $("discover-note").textContent = s.searches_left
+    ? `Runs the next ${Math.min(s.searches_per_click, s.searches_left)} YouTube searches · ${s.searches_left} left in the plan`
+    : "All planned searches have been run";
+
+  const countries = rules.allowed_countries?.length ? rules.allowed_countries.join(", ") : "any country";
+  $("rules").innerHTML = [
+    `Followers between ${num(rules.min_followers)} and ${num(rules.max_followers)} subscribers`,
+    `Active: at least ${rules.min_recent_videos} videos, last upload within ${rules.max_days_since_upload} days`,
+    `Engagement rate of at least ${rules.min_engagement_rate}% (median of the last 10 videos)`,
+    `Geography: ${countries}`,
+    `Content relevance: at least ${rules.min_keyword_hits} ${esc(summary.niche)} keywords in the channel's text`,
+    `AI niche check (Gemini): classified as ${esc(summary.niche)} with confidence ${rules.min_niche_confidence} or more`,
+    `AI brand fit (Gemini): ${rules.min_brand_fit}/10 or more`,
+  ].map((text) => `<li>${text}</li>`).join("");
+}
+
+// ---------- tabs, search and table ----------
+function renderTabs() {
+  const tabs = [
+    ["NEW", "New", creators.filter((c) => newIds.has(c.channel_id)).length],
+    ["PASS", "Shortlisted", summary.shortlisted],
+    ["PENDING", "Pending", summary.pending],
+    ["FAIL", "Rejected", summary.rejected],
+    ["ALL", "All", summary.discovered],
+  ].filter(([key, , count]) => count > 0 || key === activeTab || key === "PASS" || key === "ALL");
+
+  $("tabs").innerHTML = tabs.map(([key, label, count]) =>
+    `<button class="tab ${key === activeTab ? "active" : ""}" data-tab="${key}">${label} (${num(count)})</button>`).join("");
+}
+
+function visibleCreators() {
+  const query = $("search").value.trim().toLowerCase();
+  let rows = creators.filter((c) =>
+    activeTab === "ALL" ? true : activeTab === "NEW" ? newIds.has(c.channel_id) : c.status === activeTab);
+  if (query) {
+    rows = rows.filter((c) =>
+      [c.name, c.niche, c.sub_niche, c.email, c.instagram, c.country, c.found_by]
+        .some((value) => (value || "").toLowerCase().includes(query)));
+  }
+  const direction = sortDescending ? -1 : 1;
+  return rows.sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;            // missing values always last
+    if (y == null) return -1;
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * direction;
+  });
+}
+
+function renderTable() {
+  $("table-head").innerHTML = COLUMNS.map(([key, label, numeric]) => {
+    const arrow = key === sortKey ? (sortDescending ? " ▼" : " ▲") : "";
+    return `<th class="${numeric ? "num" : ""}" data-sort="${key}">${label}${arrow}</th>`;
+  }).join("");
+
+  const rows = visibleCreators();
+  if (!rows.length) {
+    $("table-body").innerHTML = `<tr><td class="empty" colspan="${COLUMNS.length}">No creators match.</td></tr>`;
+    return;
+  }
+  $("table-body").innerHTML = rows.map((c) => {
+    const shortlisted = c.status === "PASS";
+    const failed = c.failed_check ? `<div class="muted small">Failed: ${esc(c.failed_check)}</div>` : "";
+    return `<tr data-id="${esc(c.channel_id)}" class="${newIds.has(c.channel_id) ? "new" : ""}">
+      <td class="name" title="${esc(c.name)}">${esc(c.name)}${newIds.has(c.channel_id) ? '<span class="badge NEW">NEW</span>' : ""}</td>
+      <td>${badge(c.status)}${failed}</td>
+      <td class="num">${or(num(c.followers), "Hidden")}</td>
+      <td class="num">${or(pct(c.engagement_rate))}</td>
+      <td class="clip" title="${esc(c.sub_niche || "")}">${or(c.niche, "Not classified")}${c.sub_niche ? `<div class="muted small">${esc(c.sub_niche)}</div>` : ""}</td>
+      <td class="num">${c.brand_fit == null ? or(null, "—") : `${c.brand_fit}/10`}</td>
+      <td class="clip">${shortlisted ? or(c.email, "Not Found") : or(null, "Not collected")}</td>
+      <td>${c.instagram ? "@" + esc(c.instagram) : or(null, shortlisted ? "Not Found" : "—")}</td>
+      <td>${or(c.country, "—")}</td>
+      <td>${or(day(c.last_upload_at), "—")}</td>
+    </tr>`;
+  }).join("");
+}
+
+$("tabs").addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-tab]");
+  if (!tab) return;
+  activeTab = tab.dataset.tab;
+  renderTabs();
+  renderTable();
+});
+$("search").addEventListener("input", renderTable);
+$("table-head").addEventListener("click", (event) => {
+  const th = event.target.closest("[data-sort]");
+  if (!th) return;
+  sortDescending = th.dataset.sort === sortKey ? !sortDescending : true;
+  sortKey = th.dataset.sort;
+  renderTable();
+});
+$("table-body").addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-id]");
+  if (row) showDetail(row.dataset.id);
+});
+
+// ---------- detail view ----------
+function facts(pairs) {
+  return `<dl class="facts">${pairs.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+}
+
+async function showDetail(channelId) {
+  const dialog = $("detail");
+  dialog.innerHTML = `<div class="dialog-body"><p>Loading…</p></div>`;
+  dialog.showModal();
+  const response = await fetch(`/api/influencers/${encodeURIComponent(channelId)}`);
+  if (!response.ok) { dialog.innerHTML = `<div class="dialog-body"><p>Could not load this creator.</p></div>`; return; }
+  const c = await response.json();
+  const shortlisted = c.status === "PASS";
+  const notCollected = shortlisted ? "Not Found" : "Not collected (not shortlisted)";
+
+  const reasons = (c.reasons || []).map((line) => {
+    const [result, text] = line.split(" | ");
+    const css = result === "PASS" ? "PASS" : result === "FAIL" ? "FAIL" : "PENDING";
+    return `<li><span class="badge ${css}">${esc(result)}</span> ${esc(text)}</li>`;
+  }).join("");
+
+  const videos = (c.recent_videos || []).map((v) => `<tr>
+      <td class="title">${esc(v.title)}</td><td>${or(day(v.published_at), "—")}</td>
+      <td class="num">${or(num(v.views), "—")}</td><td class="num">${or(num(v.likes), "Hidden")}</td>
+      <td class="num">${or(num(v.comments), "Off")}</td><td class="num">${or(pct(v.engagement), "—")}</td></tr>`).join("");
+
+  const messages = c.email_body ? `
+      ${facts([["Collaboration angle", or(c.collab_angle)], ["Message check", or(c.message_status)], ["Written by", or(c.written_by)]])}
+      <p class="small muted" style="margin:12px 0 0">Email subject</p><div class="message">${esc(c.email_subject)}</div>
+      <p class="small muted" style="margin:0">Email pitch (${c.email_body.split(/\s+/).filter(Boolean).length} words)</p><div class="message">${esc(c.email_body)}</div>
+      <p class="small muted" style="margin:0">Instagram DM (${(c.dm_text || "").split(/\s+/).filter(Boolean).length} words)</p><div class="message">${esc(c.dm_text)}</div>`
+    : `<p class="muted">${shortlisted ? "No message written yet (run <code>python -m outreach messages</code>)." : "Messages are only written for shortlisted creators."}</p>`;
+
+  dialog.innerHTML = `
+    <div class="dialog-head">
+      <div>
+        <h2>${esc(c.name)} ${badge(c.status)}</h2>
+        <div class="small">${link(c.profile_url)}</div>
+      </div>
+      <button class="close" onclick="this.closest('dialog').close()">Close</button>
+    </div>
+    <div class="dialog-body">
+      <h3>Channel numbers</h3>
+      ${facts([
+        ["Subscribers", or(num(c.followers), "Hidden by channel")],
+        ["Engagement rate", or(pct(c.engagement_rate))],
+        ["Average views (last 10 videos)", or(num(c.avg_views))],
+        ["Total videos", or(num(c.total_videos))],
+        ["Last upload", or(day(c.last_upload_at))],
+        ["Country", or(c.country, "Not stated")],
+      ])}
+
+      <h3>Filter decision</h3>
+      <ul class="reasons">${reasons || "<li class='muted'>Not evaluated yet</li>"}</ul>
+
+      <h3>AI classification</h3>
+      ${c.classified_at ? facts([
+        ["Niche / sub-niche", `${esc(c.niche)} / ${esc(c.sub_niche)}`],
+        ["Confidence", or(c.niche_confidence)],
+        ["Tone", or(c.tone)],
+        ["Brand fit", `${c.brand_fit}/10`],
+        ["Classified by", `${esc(c.classified_by)} · ${esc(day(c.classified_at))}`],
+        ["Content themes", (c.content_themes || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("") || or(null)],
+      ]) + `<p><b>Why this niche:</b> ${esc(c.niche_reason)}</p><p><b>Why this brand fit:</b> ${esc(c.brand_fit_reason)}</p>`
+      : `<p class="muted">Not classified. The AI check only runs for creators who pass the rule checks first.</p>`}
+
+      <h3>Contact and social profiles</h3>
+      ${facts([
+        ["Email", shortlisted ? or(c.email, "Not Found") : or(null, notCollected)],
+        ["Email source", or(c.email_source)],
+        ["Website", c.website ? link(c.website) : or(null, notCollected)],
+        ["Instagram", c.instagram ? link(`https://www.instagram.com/${c.instagram}/`, "@" + c.instagram) : or(null, notCollected)],
+        ["Instagram followers", or(num(c.instagram_followers))],
+        ["Instagram engagement", or(pct(c.instagram_engagement))],
+        ["TikTok", c.tiktok ? link(`https://www.tiktok.com/@${c.tiktok}`, "@" + c.tiktok) : or(null, notCollected)],
+        ["Audience age / gender / geography", or(null, "Not Available (private on every platform)")],
+      ])}
+
+      <h3>Latest videos</h3>
+      ${videos ? `<div class="table-wrap"><table class="videos"><thead><tr><th>Title</th><th>Published</th><th class="num">Views</th><th class="num">Likes</th><th class="num">Comments</th><th class="num">Engagement</th></tr></thead><tbody>${videos}</tbody></table></div>`
+        : `<p class="muted">Not measured (only channels inside the follower range are measured).</p>`}
+
+      <h3>Outreach messages</h3>
+      ${messages}
+
+      <h3>Outreach status</h3>
+      ${facts([
+        ["Email status", or(c.outreach_status, shortlisted ? "Not queued yet" : "Not contacted (not shortlisted)")],
+        ["Review", or(c.review_status, "—")],
+        ["Sent", c.sent === "Yes" ? `Yes, ${esc(c.sent_at || "")} · to the demo inbox, not the creator` : "No"],
+        ["Instagram DM", or(c.dm_status, "—")],
+      ])}
+
+      <h3>Discovery</h3>
+      ${facts([
+        ["Found by search", or(c.found_by)],
+        ["Discovered", or(day(c.discovered_at))],
+        ["Channel ID", esc(c.channel_id)],
+        ["YouTube topics", (c.topics || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("") || or(null, "None")],
+      ])}
+      <p class="small muted" style="margin:12px 0 4px">Channel description</p>
+      <div class="description">${or(c.description, "No description")}</div>
+      ${c.channel_keywords ? `<p class="small muted" style="margin:12px 0 4px">Channel keywords</p><div class="description">${esc(c.channel_keywords)}</div>` : ""}
+    </div>`;
+}
+
+// Close the dialog when clicking outside it.
+$("detail").addEventListener("click", (event) => { if (event.target === $("detail")) $("detail").close(); });
+
+// ---------- Discover button ----------
+function showReport(report) {
+  if (!report) { $("report").innerHTML = ""; return; }
+  $("report").innerHTML = `<div class="report ${esc(report.kind)}">
+      <h2>${esc(report.headline)}</h2>
+      <ul>${report.details.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>
+      <div class="small muted">Finished ${esc(report.finished_at)}</div>
+    </div>`;
+}
+
+function showRunning(step) {
+  const button = $("discover-button");
+  button.disabled = true;
+  button.innerHTML = `<span class="spinner"></span>Discovering…`;
+  $("discover-note").textContent = step || "Working…";
+}
+
+// Polls the server every 2 seconds while a run is going. `justRan` = reload the table when it ends.
+async function checkDiscovery(justRan) {
+  const job = await (await fetch("/api/discover")).json();
+  if (job.running) {
+    showRunning(job.step);
+    setTimeout(() => checkDiscovery(true), 2000);
+    return;
+  }
+  const button = $("discover-button");
+  button.disabled = false;
+  button.textContent = "Discover more influencers";
+  if (job.report) {
+    newIds = new Set(job.report.new_ids);
+    showReport(job.report);
+  }
+  if (justRan) {
+    activeTab = newIds.size ? "NEW" : (activeTab === "NEW" ? "PASS" : activeTab);
+    await loadData();
+  } else {
+    renderSummary();
+    renderTabs();
+    renderTable();
+  }
+}
+
+$("discover-button").addEventListener("click", async () => {
+  showRunning("Starting…");
+  showReport(null);
+  await fetch("/api/discover", { method: "POST" });   // 409 means a run is already going: just follow it
+  checkDiscovery(true);
+});
+
+// On page load: show the table, then the progress or report of a run started earlier (by anyone).
+loadData().then(() => checkDiscovery(false));
+</script>
+</body>
+</html>

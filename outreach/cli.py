@@ -62,16 +62,19 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Micro-influencer discovery and outreach pipeline.",
         epilog=f"commands:\n  doctor    check every API key\n  run       run all stages in order\n"
-               f"  status    show progress\n{stage_help}",
+               f"  status    show progress\n  dashboard open the web dashboard (http://127.0.0.1:8000)\n{stage_help}",
     )
-    parser.add_argument("command", choices=["doctor", "run", "status", *STAGES])
+    parser.add_argument("command", choices=["doctor", "run", "status", "dashboard", *STAGES])
     parser.add_argument("--limit", type=int, help="process at most this many creators (measure, classify, enrich, messages)")
     args = parser.parse_args()
 
     settings = load_settings()
     conn = db.connect()
 
-    if args.command == "doctor":
+    if args.command == "dashboard":
+        from outreach import dashboard  # imported here so the other commands do not need Flask
+        dashboard.serve()
+    elif args.command == "doctor":
         doctor.run_checks(settings)
     elif args.command == "status":
         show_status(conn)

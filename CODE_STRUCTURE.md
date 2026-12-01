@@ -35,6 +35,7 @@ influencer-discovery/
 ├── .env                    your API keys (git-ignored, never committed)
 ├── .env.example            the same file without secrets
 ├── requirements.txt        Python packages
+├── render.yaml             how Render runs the dashboard (one free web service)
 ├── README.md               what the system does, results, setup
 ├── CODE_STRUCTURE.md       this file
 ├── config/
@@ -42,11 +43,12 @@ influencer-discovery/
 │   └── brand.yaml          the demo brand and its collaboration offers
 ├── credentials/            Google service-account key (git-ignored)
 ├── outreach/               the Python package (one file per job)
+│   └── static/index.html   the dashboard page (HTML, CSS and JavaScript in one file)
 ├── tests/                  unit tests for the logic
 ├── docs/
 │   └── zapier-setup.md     how to build the Zap that sends the emails
 └── data/
-    ├── outreach.db         SQLite database (git-ignored, rebuilt by the pipeline)
+    ├── outreach.db         SQLite database (committed so the deployed dashboard has the data)
     ├── influencers.csv     deliverable: the influencer dataset
     ├── messages.csv        deliverable: email pitch + Instagram DM per creator
     └── outreach_tracker.csv deliverable: the outreach log
@@ -105,8 +107,12 @@ never as zero.
 - `days_since`: days since the last upload, for the activity check.
 
 ### `discovery.py`: stages `discover` and `measure`
-- `discover` runs each query from `niche.yaml`, stores the channel behind every
-  video found, then fetches channel details in batches of 50.
+- `search_plan` lists every search there is: each query from `niche.yaml` once
+  per order in `search_orders` (`relevance`, then `date` for the newest
+  uploads). `pending_searches` leaves out the ones already run.
+- `discover` runs the pending searches (all of them, or at most `max_searches`
+  for the dashboard), stores the channel behind every video found, then fetches
+  channel details in batches of 50. It returns the searches it ran.
 - `measure` fetches recent videos only for channels inside the follower range.
   The others fail the filter anyway, and skipping them saves two API calls each.
 
@@ -223,6 +229,33 @@ Google Sheets and Apify and prints `OK` or the reason for the failure. The
 Gemini check only looks the models up, so it does not use up the daily request
 quota. It never prints a key.
 
+### `dashboard.py` and `static/index.html`: the web dashboard
+A Flask app that serves the page and its JSON API from the same port, so one
+Render web service runs everything. Started with `python -m outreach dashboard`
+locally and with `gunicorn outreach.dashboard:app` on Render.
+
+| Route | Returns |
+| --- | --- |
+| `GET /` | `static/index.html` |
+| `GET /api/influencers` | the summary numbers and one short row per creator (`table_row` adds the name of the first failed check) |
+| `GET /api/influencers/<id>` | everything stored about one creator, except the demo inbox address and raw video descriptions |
+| `POST /api/discover` | starts a discovery run in a background thread (409 if one is already running) |
+| `GET /api/discover` | the current step while it runs, then the report |
+| `GET /download/<file>.csv` | the three CSV deliverables |
+
+`discover_more` is what the Discover button runs: the next
+`searches_per_click` searches of the plan, then `measure`, the filter rules for
+the new channels only (`filter_new_creators`), `classify` if a Gemini key is
+set, `enrich` and `export`. Existing creators keep their status, because their
+activity was measured on an earlier day. `describe_new_creators` turns the
+result into the report: whether any new influencer was found and shortlisted,
+how many channels were new, and why nothing was found otherwise.
+
+The page is one HTML file with plain JavaScript and no build step. It loads the
+list once, filters and sorts it in the browser, fetches a creator's full row
+when it is clicked, and polls `GET /api/discover` every 2 seconds during a
+run. All scraped text goes through `esc()` before it is inserted into the page.
+
 ## How "no fake data" is enforced in the code
 
 | Rule | Where |
@@ -256,18 +289,21 @@ outputs).
 | `email-validator` | rejecting strings that only look like an email |
 | `gspread` + `google-auth` | reading and writing the Google Sheet |
 | `python-dotenv`, `PyYAML` | configuration |
+| `flask`, `gunicorn` | the web dashboard and the server that runs it on Render |
 | `sqlite3`, `csv`, `argparse`, `re` (standard library) | storage, exports, command line, text matching |
 | `pytest` | tests |
 
 ## Tests
 
-`tests/` holds 38 unit tests for the logic that has to be exactly right:
+`tests/` holds 46 unit tests for the logic that has to be exactly right:
 engagement maths, every filter rule and its explanation, email and handle
 extraction, the ownership check, word limits, angle selection, duplicate-free
-storage, and the
+storage, the
 sending layer (demo inbox as recipient, no duplicate queue rows, skipped
-creators, tracker update). They use made-up creators from `tests/helpers.py`
-and an in-memory stand-in for the Google Sheet, and make no network calls.
+creators, tracker update), and the dashboard (search plan, API responses, the
+demo inbox never reaching the browser, the discovery report). They use made-up
+creators from `tests/helpers.py` and an in-memory stand-in for the Google
+Sheet, and make no network calls.
 
 ```
 python -m pytest
@@ -278,7 +314,7 @@ python -m pytest
 | To do this | Change this |
 | --- | --- |
 | Target another niche | `config/niche.yaml`: name, definition, queries, keywords |
-| Find more creators (50 to 500+) | add queries to `niche.yaml`, run `discover` again (finished queries are skipped) |
+| Find more creators (50 to 500+) | add queries to `niche.yaml`, run `discover` again or press Discover on the dashboard (finished searches are skipped) |
 | Loosen or tighten a filter | `filters` in `niche.yaml`, then `python -m outreach filter` |
 | Change the brand or its offers | `config/brand.yaml` |
 | Use another Gemini model | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` in `.env` |

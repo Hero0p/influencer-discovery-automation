@@ -8,6 +8,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Local pipeline state (the CSV exports in data/ are kept on purpose)
-data/*.db
+# data/outreach.db is committed on purpose: the dashboard deployed on Render
+# reads it, so the site starts with the full dataset. Only SQLite temp files are ignored.
 data/*.db-journal
+data/*.db-wal
+data/*.db-shm
